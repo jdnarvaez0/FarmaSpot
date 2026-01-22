@@ -1,0 +1,133 @@
+version: '3.8'
+
+services:
+  # PostgreSQL + PostGIS
+  postgres:
+    image: postgis/postgis:15-3.3
+    container_name: pharmacy-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-pharmacy_db}
+      POSTGRES_USER: ${DB_USER:-pharmacy_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-pharmacy_secret_123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-pharmacy_user}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pharmacy-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: pharmacy-redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_secret_123}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secret_123}", "ping" ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - pharmacy-network
+
+  # Eureka Server (Service Discovery)
+  eureka-server:
+    build:
+      context: .
+      dockerfile: pharmacy-eureka-server/Dockerfile
+    container_name: pharmacy-eureka
+    ports:
+      - "8761:8761"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "--spider", "http://localhost:8761/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - pharmacy-network
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: .
+      dockerfile: pharmacy-api-gateway/Dockerfile
+    container_name: pharmacy-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - pharmacy-network
+
+  # Pharmacy Service
+  pharmacy-service:
+    build:
+      context: .
+      dockerfile: pharmacy-service/Dockerfile
+    container_name: pharmacy-service
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${DB_NAME:-pharmacy_db}
+      - SPRING_DATASOURCE_USERNAME=${DB_USER:-pharmacy_user}
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:-pharmacy_secret_123}
+      - SPRING_REDIS_HOST=redis
+      - SPRING_REDIS_PASSWORD=${REDIS_PASSWORD:-redis_secret_123}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - pharmacy-network
+
+  # Data Ingestion Service (Scraper CABA)
+  data-ingestion:
+    build:
+      context: .
+      dockerfile: data-ingestion-service/Dockerfile
+    container_name: pharmacy-ingestion
+    ports:
+      - "8086:8086"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${DB_NAME:-pharmacy_db}
+      - SPRING_DATASOURCE_USERNAME=${DB_USER:-pharmacy_user}
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:-pharmacy_secret_123}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - SCRAPER_RATE_LIMIT_MS=1000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - pharmacy-network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+
+networks:
+  pharmacy-network:
+    driver: bridge

@@ -1,0 +1,68 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  
+  cloud:
+    gateway:
+      # Rutas hacia los microservicios
+      routes:
+        # Pharmacy Service
+        - id: pharmacy-service
+          uri: http://${PHARMACY_SERVICE_HOST:localhost}:${PHARMACY_SERVICE_PORT:8081}
+          predicates:
+            - Path=/api/pharmacies/**
+          filters:
+            - RewritePath=/api/pharmacies/(?<segment>.*), /api/pharmacies/${segment}
+
+        # Data Ingestion Service (Scraper)
+        - id: data-ingestion-service
+          uri: http://${INGESTION_SERVICE_HOST:localhost}:${INGESTION_SERVICE_PORT:8086}
+          predicates:
+            - Path=/api/ingestion/**
+          filters:
+            - RewritePath=/api/ingestion/(?<segment>.*), /api/ingestion/${segment}
+
+      # CORS global configuration
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "http://localhost:5173"
+              - "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            allowCredentials: false
+            maxAge: 3600
+
+      # Default filters for all routes
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+# Eureka (disabled for standalone mode)
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    gateway:
+      enabled: true
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    reactor.netty: INFO

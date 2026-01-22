@@ -1,0 +1,42 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: data-ingestion-service
+  
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:pharmacy_db}
+    username: ${DB_USER:pharmacy_user}
+    password: ${DB_PASSWORD:pharmacy_secret_123}
+    driver-class-name: org.postgresql.Driver
+  
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+    show-sql: false
+
+# Scraper configuration
+scraper:
+  base-url: https://tufarmaciadeturnohoy.com/capital-federal/
+  rate-limit-ms: 1000
+
+# Eureka (disabled for standalone mode)
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.farmacia.ingestion: INFO
+    org.jsoup: WARN
